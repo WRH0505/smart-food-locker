@@ -47,3 +47,7 @@ All requests need the `X-Device-Key` header. Each response is `{ "lock": "locked
 - `POST /api/device/:id/scan` `{ "code": "..." }` – send each QR scan
 
 `esp32/locker.ino` is a reference sketch for an ESP32 with a servo, reed switch, SSD1306 OLED and a UART QR scanner.
+
+## Browser demo
+
+`demo/index.html` is a self-contained version of the whole flow (driver phone, locker, student phone) that runs entirely in the browser with no server. Open the file directly to try it.
