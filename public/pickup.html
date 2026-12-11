@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your food is ready</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <h1>Your food is ready</h1>
+  <p class="sub" id="where"></p>
+  <div id="view"></div>
+</main>
+<script>
+const token = location.pathname.split('/').pop();
+const view = document.getElementById('view');
+let last = '';
+async function refresh() {
+  const p = await (await fetch(`/api/pickup/${token}`)).json();
+  if (p.status === last) return;
+  last = p.status;
+  document.getElementById('where').textContent = p.locker ? `Hi ${p.student}, collect it from ${p.locker}.` : '';
+  if (p.status === 'occupied') {
+    view.innerHTML = `<div class="qr"><img src="/api/pickup/${token}/qr.svg?${Date.now()}" alt="Pickup QR code"></div>
+      <p class="center muted">Hold this QR code up to the scanner on the locker.<br>Turn your screen brightness up if it doesn't scan.</p>`;
+  } else if (p.status === 'collecting') {
+    view.innerHTML = `<div class="status ok"><span class="dot pulse"></span><div>Door unlocked
+      <small>Take your food and close the door.</small></div></div>`;
+  } else if (p.status === 'expired') {
+    view.innerHTML = `<div class="status bad"><span class="dot"></span><div>This code has expired
+      <small>Please contact the locker admin.</small></div></div>`;
+  } else {
+    view.innerHTML = `<div class="status ok"><span class="dot"></span><div>Collected. Enjoy your meal!
+      <small>This one-time code has been used and deleted.</small></div></div>`;
+  }
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>

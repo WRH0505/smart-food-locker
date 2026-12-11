@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food locker – delivery</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main>
+  <h1 id="name">Food locker</h1>
+  <p class="sub">Delivering food? Tap the student's name to open the door.</p>
+  <div id="view"></div>
+</main>
+<script>
+const id = location.pathname.split('/').pop();
+const view = document.getElementById('view');
+let busy = false, lastKey = '';
+
+async function refresh() {
+  if (busy) return;
+  const r = await fetch(`/api/lockers/${id}`);
+  if (!r.ok) { view.innerHTML = '<div class="status bad"><span class="dot"></span>Locker not found</div>'; return; }
+  const l = await r.json();
+  document.getElementById('name').textContent = l.name;
+  const key = JSON.stringify(l);
+  if (key === lastKey) return;
+  lastKey = key;
+  render(l);
+}
+
+function render(l) {
+  if (l.status === 'empty') {
+    view.innerHTML = `<div class="status ok"><span class="dot"></span>Locker is empty and ready</div>
+      <input id="q" placeholder="Search name…" autocomplete="off" style="margin-bottom:10px">
+      <div class="list" id="students"></div>`;
+    const box = document.getElementById('students');
+    const draw = (q = '') => {
+      box.innerHTML = '';
+      l.students.filter(s => s.name.toLowerCase().includes(q.toLowerCase())).forEach(s => {
+        const b = document.createElement('button');
+        b.textContent = s.name;
+        b.onclick = () => deliver(s);
+        box.appendChild(b);
+      });
+      if (!box.children.length) box.innerHTML = '<p class="muted">No matching students.</p>';
+    };
+    document.getElementById('q').oninput = e => draw(e.target.value);
+    draw();
+  } else if (l.status === 'delivering') {
+    view.innerHTML = `<div class="status info"><span class="dot pulse"></span><div>Door unlocked for ${esc(l.student)}
+      <small>${l.doorOpen ? 'Place the food inside, then close the door.' : 'Open the door and place the food inside.'}</small></div></div>
+      <p class="muted">The locker locks itself when the door closes.</p>`;
+  } else if (l.status === 'occupied') {
+    view.innerHTML = `<div class="status ok"><span class="dot"></span><div>Locked. Thank you!
+      <small>${esc(l.student)} has been sent a pickup code.</small></div></div>` +
+      (l.waLink ? `<div class="card"><p style="margin-top:0">Automatic WhatsApp is not set up. Tap below to send the pickup link:</p>
+        <a class="btn green" style="width:100%" href="${l.waLink}" target="_blank" rel="noopener">Send WhatsApp to ${esc(l.student)}</a></div>` : '');
+  } else {
+    view.innerHTML = `<div class="status bad"><span class="dot"></span><div>Locker in use
+      <small>A student is collecting food right now. Please try again shortly.</small></div></div>`;
+  }
+}
+
+async function deliver(s) {
+  if (!confirm(`Deliver food for ${s.name}? The door will unlock.`)) return;
+  busy = true;
+  const r = await fetch(`/api/lockers/${id}/deliver`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ studentId: s.id }) });
+  busy = false;
+  if (!r.ok) alert((await r.json()).error || 'Something went wrong');
+  lastKey = ''; refresh();
+}
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+refresh(); setInterval(refresh, 1500);
+</script>
+</body>
+</html>

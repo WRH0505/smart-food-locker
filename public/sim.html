@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Locker simulator</title>
+<link rel="stylesheet" href="/static/style.css">
+<style>
+  .locker { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .oled { background: #000; color: #7fd6ff; font: 18px/1.3 ui-monospace, monospace; padding: 14px; border-radius: 8px;
+          min-height: 84px; white-space: pre-line; grid-column: span 2; }
+  .door { height: 180px; border-radius: 10px; border: 3px solid #555; display: flex; align-items: center; justify-content: center;
+          flex-direction: column; gap: 6px; font-weight: 700; transition: background .2s; }
+  .door.closed { background: #d9d6cf; } .door.open { background: #fff; border-style: dashed; }
+  .ind { padding: 10px; border-radius: 10px; text-align: center; font-weight: 700; }
+  .ind.locked { background: var(--warn-soft); color: var(--warn); } .ind.unlocked { background: var(--locker-soft); color: var(--locker); }
+  video { width: 100%; border-radius: 10px; background: #000; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Locker simulator <span id="lid"></span></h1>
+  <p class="sub">Stands in for the ESP32: servo, door sensor, OLED and QR scanner. Uses the same device API the hardware would.</p>
+
+  <div class="card locker">
+    <div class="oled" id="oled">…</div>
+    <div>
+      <div class="muted">Servo</div>
+      <div class="ind locked" id="lock">LOCKED</div>
+      <div class="muted" style="margin-top:12px">Door sensor</div>
+      <div class="ind" id="sensor" style="background:#eee">closed</div>
+    </div>
+    <div class="door closed" id="door"><span id="doorTxt">Door closed</span>
+      <button class="small" id="doorBtn">Open door</button></div>
+  </div>
+
+  <h2>QR scanner</h2>
+  <div class="card">
+    <video id="video" playsinline muted hidden></video>
+    <div class="row" style="margin-bottom:10px">
+      <button class="secondary" id="camBtn" style="flex:1">Start camera</button>
+      <label class="btn secondary" style="flex:1">Scan image<input type="file" accept="image/*" id="file" hidden></label>
+    </div>
+    <div class="row"><input id="code" placeholder="…or type a code"><button class="small" id="send">Scan</button></div>
+  </div>
+</main>
+<script src="/static/jsQR.js"></script>
+<script>
+const id = location.pathname.split('/').pop();
+const KEY = new URLSearchParams(location.search).get('key') || 'dev-key';
+const H = { 'Content-Type': 'application/json', 'X-Device-Key': KEY };
+document.getElementById('lid').textContent = id;
+let state = { lock: 'locked' }, doorOpen = false;
+
+function show(s) {
+  state = s;
+  document.getElementById('oled').textContent = s.oled || '';
+  const lk = document.getElementById('lock');
+  lk.textContent = s.lock.toUpperCase(); lk.className = 'ind ' + s.lock;
+  // A locked door can't be pulled open
+  document.getElementById('doorBtn').disabled = !doorOpen && s.lock === 'locked';
+}
+async function poll() {
+  const r = await fetch(`/api/device/${id}/state`, { headers: H });
+  if (r.status === 401) { document.getElementById('oled').textContent = 'Bad device key\n(add ?key=…)'; return; }
+  show(await r.json());
+}
+document.getElementById('doorBtn').onclick = async () => {
+  doorOpen = !doorOpen;
+  document.getElementById('door').className = 'door ' + (doorOpen ? 'open' : 'closed');
+  document.getElementById('doorTxt').textContent = doorOpen ? 'Door open' : 'Door closed';
+  document.getElementById('doorBtn').textContent = doorOpen ? 'Close door' : 'Open door';
+  document.getElementById('sensor').textContent = doorOpen ? 'open' : 'closed';
+  show(await (await fetch(`/api/device/${id}/door`, { method: 'POST', headers: H, body: JSON.stringify({ open: doorOpen }) })).json());
+};
+
+let scanning = false;
+async function scan(code) {
+  if (scanning) return; scanning = true;
+  show(await (await fetch(`/api/device/${id}/scan`, { method: 'POST', headers: H, body: JSON.stringify({ code }) })).json());
+  setTimeout(() => scanning = false, 2500); // debounce like a real scanner
+}
+document.getElementById('send').onclick = () => scan(document.getElementById('code').value);
+
+function decode(source, w, h) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d'); ctx.drawImage(source, 0, 0, w, h);
+  return jsQR(ctx.getImageData(0, 0, w, h).data, w, h);
+}
+document.getElementById('file').onchange = e => {
+  const img = new Image();
+  img.onload = () => { const q = decode(img, img.naturalWidth, img.naturalHeight); q ? scan(q.data) : alert('No QR code found'); };
+  img.src = URL.createObjectURL(e.target.files[0]); e.target.value = '';
+};
+document.getElementById('camBtn').onclick = async () => {
+  const v = document.getElementById('video');
+  try { v.srcObject = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); }
+  catch { return alert('Camera not available'); }
+  v.hidden = false; await v.play();
+  document.getElementById('camBtn').disabled = true;
+  (function loop() {
+    if (v.videoWidth && !scanning) { const q = decode(v, v.videoWidth, v.videoHeight); if (q) scan(q.data); }
+    requestAnimationFrame(loop);
+  })();
+};
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>

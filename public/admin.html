@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Food locker admin</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="wide">
+  <h1>Food locker admin</h1>
+  <p class="sub">Live status of every locker, students, and the activity log.</p>
+
+  <h2>Lockers</h2>
+  <div class="card"><table id="lockers"></table>
+    <form class="row" id="addLocker" style="margin-top:12px"><input name="name" placeholder="New locker name / location"><button class="small">Add locker</button></form>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <h2>Students</h2>
+      <div class="card"><table id="students"></table>
+        <form id="addStudent" style="margin-top:12px; display:grid; gap:8px">
+          <input name="name" placeholder="Name">
+          <input name="phone" placeholder="WhatsApp number with country code, e.g. 60123456789">
+          <button class="small">Add student</button>
+        </form>
+      </div>
+    </div>
+    <div>
+      <h2>Activity</h2>
+      <div class="card" style="max-height:420px; overflow:auto"><table id="log"></table></div>
+    </div>
+  </div>
+</main>
+<script>
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s/60)}m ago` : `${Math.round(s/3600)}h ago`; };
+const label = { empty: 'Empty', delivering: 'Driver loading', occupied: 'Food waiting', collecting: 'Student collecting' };
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) alert(j.error || 'Error');
+  return j;
+}
+async function refresh() {
+  const d = await api('/api/admin');
+  document.getElementById('lockers').innerHTML = `<tr><th>Locker</th><th>Status</th><th>Door</th><th>For</th><th></th></tr>` +
+    d.lockers.map(l => `<tr>
+      <td><b>${esc(l.id)}</b> ${esc(l.name)}<br>
+        <a class="muted" href="/locker/${l.id}" target="_blank">driver page</a> ·
+        <a class="muted" href="/api/admin/lockers/${l.id}/sticker.svg" target="_blank">sticker QR</a> ·
+        <a class="muted" href="/sim/${l.id}" target="_blank">simulator</a></td>
+      <td><span class="pill ${l.status}">${label[l.status]}</span><br><span class="muted">${ago(l.since)}</span></td>
+      <td>${l.lock}<br><span class="muted">${l.doorOpen ? 'open' : 'closed'}</span></td>
+      <td>${esc(l.student || '–')}${l.status === 'occupied' ? `<br>
+        ${l.waSent ? '<span class="muted">WhatsApp sent</span>' : `<a class="muted" href="${l.waLink}" target="_blank">send WhatsApp</a>`}
+        · <a class="muted" href="${l.pickupUrl}" target="_blank">pickup page</a>` : ''}</td>
+      <td>${l.status !== 'empty' ? `<button class="small secondary" onclick="reset('${l.id}')">Reset</button>` : ''}</td></tr>`).join('');
+  document.getElementById('students').innerHTML = `<tr><th>Name</th><th>WhatsApp</th><th></th></tr>` +
+    d.students.map(s => `<tr><td>${esc(s.name)}</td><td>+${esc(s.phone)}</td>
+      <td><button class="small secondary" onclick="delStudent('${s.id}', '${esc(s.name)}')">Remove</button></td></tr>`).join('');
+  document.getElementById('log').innerHTML = d.log.map(e =>
+    `<tr><td class="muted" style="white-space:nowrap">${new Date(e.t).toLocaleTimeString()}</td><td><b>${esc(e.lockerId)}</b> ${esc(e.msg)}</td></tr>`).join('')
+    || '<tr><td class="muted">No activity yet.</td></tr>';
+}
+async function reset(id) {
+  if (confirm(`Reset ${id}? Any pickup code is deleted and the locker is locked and marked empty.`)) {
+    await api(`/api/admin/lockers/${id}/reset`, { method: 'POST' }); refresh();
+  }
+}
+async function delStudent(id, name) {
+  if (confirm(`Remove ${name}?`)) { await api(`/api/admin/students/${id}`, { method: 'DELETE' }); refresh(); }
+}
+for (const [formId, url] of [['addStudent', '/api/admin/students'], ['addLocker', '/api/admin/lockers']]) {
+  document.getElementById(formId).onsubmit = async e => {
+    e.preventDefault();
+    const r = await api(url, { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+    if (r.ok) e.target.reset();
+    refresh();
+  };
+}
+refresh(); setInterval(refresh, 2000);
+</script>
+</body>
+</html>
